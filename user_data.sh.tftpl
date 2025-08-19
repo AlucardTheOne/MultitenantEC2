@@ -1,0 +1,57 @@
+#!/bin/bash
+set -euo pipefail
+
+# Update and install nginx on Amazon Linux 2
+yum update -y
+amazon-linux-extras enable nginx1
+yum clean metadata
+yum install -y nginx
+
+mkdir -p /var/www
+
+# Create per-tenant roots and Nginx server blocks
+%{ for domain in tenants ~}
+mkdir -p /var/www/${domain}
+cat > /var/www/${domain}/index.html << 'EOF'
+<!doctype html>
+<html>
+  <head><meta charset="utf-8"><title>${domain}</title></head>
+  <body>
+    <h1>Welcome to ${domain}</h1>
+    <p>This is a demo tenant served from a single EC2 via Nginx virtual hosts.</p>
+  </body>
+</html>
+EOF
+
+cat > /etc/nginx/conf.d/${domain}.conf << EOF
+server {
+    listen 80;
+    server_name ${domain};
+
+    root /var/www/${domain};
+    index index.html;
+
+    access_log /var/log/nginx/${domain}.access.log;
+    error_log  /var/log/nginx/${domain}.error.log;
+
+    location / {
+        try_files \$uri \$uri/ =404;
+    }
+}
+EOF
+
+%{ endfor ~}
+
+cat > /usr/share/nginx/html/index.html << 'EOF'
+<!doctype html>
+<html>
+  <head><meta charset="utf-8"><title>Default Site</title></head>
+  <body>
+    <h1>Nginx is running</h1>
+    <p>Point your tenant DNS A records to this instance's public IP.</p>
+  </body>
+</html>
+EOF
+
+systemctl enable nginx
+systemctl restart nginx
